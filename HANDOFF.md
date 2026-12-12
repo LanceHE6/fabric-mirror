@@ -7,17 +7,22 @@
 ## 1. 项目概述
 
 **项目**：mirror —— 一个 Fabric MC 服务端模组（mod_id=`mirror`，包名 `cn.hycer.mirror`）。
-现在支持 **26.2 / 26.3 两个版本**：共享 `common/`，每版本一个 `mc-<ver>/` 子模块。
+现在支持 **26.2 / 26.3 / 26.4 三个版本**：共享 `common/`，每版本一个 `mc-<ver>/` 子模块。
 
 **当前版本支持**：
 
 | 子模块 | Minecraft | Fabric Loader | Fabric API | 产物 |
 |--------|-----------|---------------|------------|------|
+| `mc-26.4` | 26.4 | 0.20.1 | 0.169.3+26.4 | `dist/mirror-mc26.4-<ver>.jar` |
 | `mc-26.3` | 26.3 | 0.19.5 | 0.160.7+26.3 | `dist/mirror-mc26.3-<ver>.jar` |
 | `mc-26.2` | 26.2 | 0.19.3 | 0.154.0+26.2 | `dist/mirror-mc26.2-<ver>.jar` |
 
-构建：`./gradlew buildAll`（全部）或 `./gradlew :mc-26.3:build`（单版本）。
-26.3 适配注意：Mixin 目标 `ServerLoginPacketListenerImpl.handleHello` 26.2→26.3 字节码完全一致（无需改 mixin）；
+构建：`./gradlew buildAll`（全部）或 `./gradlew :mc-26.4:build`（单版本）。
+26.4 适配注意：
+- Gradle 升至 9.8.0、Fabric Loom 升至 1.19.7
+- `ClientboundTransferPacket` 新增第 3 参数 `Map<String, String> properties`，已在 `PlayerTransferManager` 反射兼容 2/3 参
+- `ServerLoginPacketListenerImpl.startClientVerification` 改名 `startOfflineClientVerification`，已在 `MirrorOfflineProfileMixin` 反射兼容
+- `Commands.LEVEL_GAMEMASTERS` 移除，改为全版本通用的 `Permissions.COMMANDS_GAMEMASTER`
 
 **目标**：在主服之外提供一个"镜像服"，玩家在游戏中通过 `/mirror goto` / `/mirror return` 无缝切换主服和镜像服：
 - 玩家**无需手动断开重连**（Transfer 包自动切换）
@@ -27,7 +32,7 @@
 - JDK 25（`/opt/jdk-25`，MC 26.2 硬性要求 Java 25）
 - Gradle 9.5.0，Fabric Loom 1.17-SNAPSHOT
 - MC 26.2 使用 Yarn v2 映射（类名是 intermediary 名，不是 Mojang 名）
-- 构建产物：`mc-26.2/build/libs/mirror-mc26.2-0.3.0.jar`
+- 构建产物：`mc-26.4/build/libs/mirror-mc26.4-0.4.0.jar`
 
 **开发机**：Linux `/home/hml/code/mirror/`
 **用户生产/测试环境**：Windows `D:\MCCC\`（已解压一份到 `/home/hml/code/mirror/MCCC/` 用于本地测试，该目录已被 .gitignore 忽略）
@@ -218,10 +223,10 @@ export JAVA_HOME=/opt/jdk-25
 ./gradlew :mc-26.3:compileJava --no-daemon   # 只编 26.3，fail fast
 
 # 产物
-ls dist/mirror-mc26.3-0.3.0.jar
+ls dist/mirror-mc26.4-0.4.0.jar
 
-# 复制到测试环境（26.3 主服）
-cp dist/mirror-mc26.3-0.3.0.jar <主服目录>/mods/
+# 复制到测试环境（26.4 主服）
+cp dist/mirror-mc26.4-0.4.0.jar <主服目录>/mods/
 ```
 
 > 注意：`maven.fabricmc.net` 偶发 TLS handshake 失败（机房出口抖动）。
@@ -255,6 +260,7 @@ cp dist/mirror-mc26.3-0.3.0.jar <主服目录>/mods/
 
 ## 10. 待办清单
 
+- [x] 26.4 适配与跨服 Tab 同步（2026-12-12：新增 `mc-26.4`、完成 `tab/` 跨服 Tab 同步 `[镜像服]`/`[主服]` 前缀并在 26.3 客户端实测确认）
 - [x] 26.3 适配（2026-10-08：新增 `mc-26.3` 子模块，编译 + 端到端实测通过）
 - [ ] 生产环境地址配置确认（用户内网穿透 + SRV 场景，已实测通过，待整理最终配置）
 - [ ] 镜像服离线模式玩家验证（MirrorOfflineProfileMixin）实测确认（`handleHello` 在 26.3 字节码未变）

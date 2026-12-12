@@ -26,7 +26,7 @@
 ```bash
 export JAVA_HOME=/opt/jdk-25
 ./gradlew buildAll            # 构建全部版本并收集到 dist/
-# JAR: dist/mirror-mc26.3-0.3.0.jar（单版本：./gradlew :mc-26.3:build）
+# JAR: dist/mirror-mc26.4-0.4.0.jar（单版本：./gradlew :mc-26.4:build）
 ```
 
 ### 安装
@@ -81,7 +81,10 @@ export JAVA_HOME=/opt/jdk-25
     "main_public_address": "127.0.0.1",
     "main_port": 25565,
     "main_public_port": 0,
-    "auto_clone": true
+    "auto_clone": true,
+    "jvm_args": ["-Xms2G", "-Xmx4G"],
+    "tab_sync_enabled": true,
+    "tab_sync_port": 0
   }
 }
 ```
@@ -95,6 +98,8 @@ export JAVA_HOME=/opt/jdk-25
 - `main_port`: 主服本地监听端口
 - `main_public_port`: 主服公网端口（return 的 Transfer 目标端口，0=回退 main_port）
 - `auto_clone`: 首次 /mirror start 时自动克隆主服
+- `tab_sync_enabled`: 是否启用跨服 Tab 玩家列表同步（默认 `true`；对端开启且有玩家在线时，在 Tab 下方以 `[镜像服]`/`[主服]` 标签显示对端玩家）
+- `tab_sync_port`: 跨服 Tab 同步本地 TCP 端口（`0` = 自动回退 `mirror_port + 1000`）
 
 其余 server.properties 项（online-mode、max-players、view-distance、gamemode 等）均**继承主服配置**，无需在此重复配置。首次克隆生成镜像服 server.properties 时仅覆盖 `server-port`、`level-name`、`server-ip`、`accepts-transfers=true`、`enable-rcon=false`、`network-compression-threshold=-1`；其中 RCON 强制关闭，避免与主服 RCON 端口冲突。
 
@@ -145,24 +150,29 @@ common/src/main/java/cn/hycer/mirror/
 │   ├── MirrorProcess.java         # ProcessBuilder 进程控制 + 命令输出捕获
 │   └── MirrorInstanceManager.java # 生命周期管理 + 克隆前 save-all
 ├── network/
-│   └── PlayerTransferManager.java # Transfer 包玩家转移
-└── sync/
-    └── WorldSyncManager.java      # 同步（map/config/mod）
+│   └── PlayerTransferManager.java # Transfer 包玩家转移（兼容 26.2~26.4）
+├── sync/
+│   └── WorldSyncManager.java      # 同步（map/config/mod）
+└── tab/
+    ├── TabSyncManager.java        # 跨服 Tab 列表同步（[镜像服]/[主服] 前缀）
+    ├── TabSyncChannel.java        # 本地 TCP IPC 通道
+    ├── TabSyncMessage.java        # 同步协议消息
+    └── TabPlayerEntry.java        # 玩家条目载体
 ```
 
 ## 构建环境
 
-| 组件 | mc-26.2 | mc-26.3 |
-|------|---------|---------|
-| Minecraft | 26.2 | 26.3 |
-| Fabric Loader | 0.19.3 | 0.19.5 |
-| Fabric API | 0.154.0+26.2 | 0.160.7+26.3 |
-| Fabric Loom | 1.17.x | 1.17.x |
-| Gradle | 9.5.0 | 9.5.0 |
-| JDK | 25 | 25 |
+| 组件 | mc-26.2 | mc-26.3 | mc-26.4 |
+|------|---------|---------|---------|
+| Minecraft | 26.2 | 26.3 | 26.4 |
+| Fabric Loader | 0.19.3 | 0.19.5 | 0.20.1 |
+| Fabric API | 0.154.0+26.2 | 0.160.7+26.3 | 0.169.3+26.4 |
+| Fabric Loom | 1.19.7 | 1.19.7 | 1.19.7 |
+| Gradle | 9.8.0 | 9.8.0 | 9.8.0 |
+| JDK | 25 | 25 | 25 |
 
 > 镜像服是独立进程，启动时使用**主服自己的 server.jar**（克隆复制），
-> 所以 mod 版本必须与主服 MC 版本一致：26.2 主服配 `mirror-mc26.2`，26.3 主服配 `mirror-mc26.3`。
+> 所以 mod 版本必须与主服 MC 版本一致：26.2 主服配 `mirror-mc26.2`，26.3 主服配 `mirror-mc26.3`，26.4 主服配 `mirror-mc26.4`。
 
 ## 发布
 

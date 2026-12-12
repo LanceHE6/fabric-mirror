@@ -4,13 +4,21 @@ import cn.hycer.mirror.core.MirrorInstanceManager;
 import cn.hycer.mirror.core.MirrorProcess;
 import cn.hycer.mirror.network.PlayerTransferManager;
 import cn.hycer.mirror.sync.WorldSyncManager;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.PermissionCheck;
+import net.minecraft.server.permissions.Permissions;
+
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
@@ -29,20 +37,81 @@ public class MirrorCommands {
         return Component.literal("§8[§bMirror§8] " + text);
     }
 
+    @SuppressWarnings("unchecked")
+    private static ArgumentType<String> stringArgCompat(String methodName, ArgumentType<String> fallback) {
+        try {
+            Class<?> cls = Class.forName("net.minecraft.commands.arguments.StringArgument");
+            return (ArgumentType<String>) cls.getMethod(methodName).invoke(null);
+        } catch (ReflectiveOperationException ignored) {
+            return fallback;
+        }
+    }
+
+    private static ArgumentType<String> wordArg() {
+        return stringArgCompat("word", StringArgumentType.word());
+    }
+
+    private static ArgumentType<String> greedyStringArg() {
+        return stringArgCompat("greedyString", StringArgumentType.greedyString());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static SuggestionProvider<CommandSourceStack> wrapSuggestion(SuggestionProvider<CommandSourceStack> provider) {
+        try {
+            Class<?> serverOnlyClass = Class.forName("net.minecraft.commands.suggestions.ServerOnlyCustomSuggestion");
+            Class<?> providersClass = Class.forName("net.minecraft.commands.suggestions.SuggestionProviders");
+            Class<?> askServerClass = Class.forName("net.minecraft.commands.suggestions.AskServer");
+            Object askServerInstance = askServerClass.getField("INSTANCE").get(null);
+            Method serverOnlyMethod = providersClass.getMethod("serverOnly", serverOnlyClass);
+
+            Object proxy = Proxy.newProxyInstance(
+                    serverOnlyClass.getClassLoader(),
+                    new Class<?>[]{serverOnlyClass},
+                    (p, method, args) -> {
+                        String name = method.getName();
+                        if ("generate".equals(name) && args != null) {
+                            if (args.length == 2) {
+                                return provider.getSuggestions((CommandContext<CommandSourceStack>) args[0], (SuggestionsBuilder) args[1]);
+                            }
+                            if (args.length == 3) {
+                                return provider.getSuggestions((CommandContext<CommandSourceStack>) args[1], (SuggestionsBuilder) args[2]);
+                            }
+                        }
+                        if ("serializable".equals(name)) {
+                            return askServerInstance;
+                        }
+                        if ("toString".equals(name)) {
+                            return "MirrorCustomSuggestionProxy";
+                        }
+                        if ("hashCode".equals(name)) {
+                            return System.identityHashCode(p);
+                        }
+                        if ("equals".equals(name)) {
+                            return p == args[0];
+                        }
+                        return null;
+                    }
+            );
+            return (SuggestionProvider<CommandSourceStack>) serverOnlyMethod.invoke(null, proxy);
+        } catch (ReflectiveOperationException ignored) {
+            return provider;
+        }
+    }
+
     /** 主服侧指令注册 */
     public static void registerMainSide() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+            var gmPermission = Commands.<CommandSourceStack>hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER));
             var mirror = literal("mirror")
-                    .requires(src -> Commands.LEVEL_ALL.check(src.permissions()))
                     .then(literal("status").executes(MirrorCommands::showStatus))
                     .then(literal("start")
-                            .requires(src -> Commands.LEVEL_GAMEMASTERS.check(src.permissions()))
+                            .requires(gmPermission)
                             .executes(MirrorCommands::startMirror))
                     .then(literal("stop")
-                            .requires(src -> Commands.LEVEL_GAMEMASTERS.check(src.permissions()))
+                            .requires(gmPermission)
                             .executes(MirrorCommands::stopMirror))
                     .then(literal("restart")
-                            .requires(src -> Commands.LEVEL_GAMEMASTERS.check(src.permissions()))
+                            .requires(gmPermission)
                             .executes(MirrorCommands::restartMirror))
                     .then(literal("sync")
                             .executes(MirrorCommands::previewSync)
@@ -51,13 +120,13 @@ public class MirrorCommands {
                             .then(literal("mod").executes(MirrorCommands::syncMod)))
                     .then(literal("goto").executes(MirrorCommands::gotoMirror))
                     .then(literal("exec")
-                            .requires(src -> Commands.LEVEL_GAMEMASTERS.check(src.permissions()))
-                            .then(argument("command", StringArgumentType.greedyString())
+                            .requires(gmPermission)
+                            .then(argument("command", greedyStringArg())
                                     .executes(MirrorCommands::execMirror)))
                     .then(literal("setServerProperties")
-                            .requires(src -> Commands.LEVEL_GAMEMASTERS.check(src.permissions()))
-                            .then(argument("config", StringArgumentType.word())
-                                    .suggests((ctx, builder) -> {
+                            .requires(gmPermission)
+                            .then(argument("config", wordArg())
+                                    .suggests(wrapSuggestion((ctx, builder) -> {
                                         var cloner = MirrorInstanceManager.getInstance().getCloner();
                                         if (cloner != null) {
                                             for (String k : cloner.listMirrorServerPropertyKeys()) {
@@ -65,8 +134,8 @@ public class MirrorCommands {
                                             }
                                         }
                                         return builder.buildFuture();
-                                    })
-                                    .then(argument("value", StringArgumentType.greedyString())
+                                    }))
+                                    .then(argument("value", greedyStringArg())
                                             .executes(MirrorCommands::setServerProperties))));
 
             dispatcher.register(mirror);

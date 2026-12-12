@@ -81,7 +81,13 @@ public class MirrorConfig {
                 "auto_clone": true,
 
                 // 镜像服 JVM 内存分配参数（默认 "-Xms2G", "-Xmx4G"）
-                "jvm_args": ["-Xms2G", "-Xmx4G"]
+                "jvm_args": ["-Xms2G", "-Xmx4G"],
+
+                // 是否启用跨服 Tab 玩家列表同步（默认 true）
+                "tab_sync_enabled": true,
+
+                // 跨服 Tab 同步本地 TCP 端口；0 = 自动使用 mirror_port + 1000（默认 0）
+                "tab_sync_port": 0
               }
             }
             """;
@@ -159,6 +165,13 @@ public class MirrorConfig {
         return mirror.jvmArgs;
     }
 
+    @JsonIgnore
+    public boolean isTabSyncEnabled() { return mirror.tabSyncEnabled; }
+
+    /** Cross-server Tab sync local TCP port (0 = fallback to mirror_port + 1000) */
+    @JsonIgnore
+    public int getTabSyncPort() { return mirror.tabSyncPort > 0 ? mirror.tabSyncPort : mirror.mirrorPort + 1000; }
+
     /**
      * 判断当前运行的是否为镜像服（通过 JVM 属性 -Dmirror.instance=true）。
      */
@@ -208,5 +221,13 @@ public class MirrorConfig {
         /** 镜像服 JVM 参数 */
         @JsonProperty("jvm_args")
         private List<String> jvmArgs = new ArrayList<>(List.of("-Xms2G", "-Xmx4G"));
+
+        /** 是否启用跨服 Tab 玩家列表同步 */
+        @JsonProperty("tab_sync_enabled")
+        private boolean tabSyncEnabled = true;
+
+        /** 跨服 Tab 同步本地端口（0 = mirror_port + 1000） */
+        @JsonProperty("tab_sync_port")
+        private int tabSyncPort = 0;
     }
 }
